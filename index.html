@@ -671,4 +671,1065 @@
       tasks: [
         { id: 't3', date: '2026-12-03', title: 'Verify Google Sheet sync backup', priority: 'low', tag: 'Tech', completed: true },
         { id: 't4', date: '2026-12-05', title: 'Prepare monthly overtime summary', priority: 'medium', tag: 'Report', completed: false },
-        { id: 't_1796392938090', date:
+        { id: 't_1796392938090', date: '2026-12-04', title: 'Ayesha siddika molla new v adm fees o monthly komanor jonno bolchhe', priority: 'medium', tag: '', completed: false },
+        { id: 't_1796397071625', date: '2026-12-04', title: 'Safiya naiya - kaal ese payment korbe', priority: 'high', tag: '4-12-26', completed: true },
+        { id: 't_1796482955432', date: '2026-12-05', title: '12:2.30 boys, 3:0-8:30 girls, english speaking sir', priority: 'medium', tag: 'Khatay entry kore nite hobe', completed: false },
+        { id: 't_1796537854455', date: '2026-12-06', title: 'Rahidul', priority: 'medium', tag: '', completed: true },
+        { id: 't_1796537864932', date: '2026-12-06', title: 'Saharia', priority: 'medium', tag: '', completed: true },
+        { id: 't_1796537891255', date: '2026-12-06', title: 'Afrina', priority: 'medium', tag: '', completed: true },
+        { id: 't_1796537902622', date: '2026-12-06', title: 'Sahina dhali', priority: 'medium', tag: '', completed: true },
+        { id: 't_1796545298499', date: '2026-12-06', title: 'Jubayer -ittesam', priority: 'medium', tag: '', completed: false },
+        { id: 't_1796727585072', date: '2026-12-08', title: 'Sabnam parvin aaj debe.', priority: 'medium', tag: '', completed: false }
+      ],
+      logs: [
+        { timestamp: '2026-12-04 06:34:56 PM IST', event: 'ON_DUTY_LATE', recipients: 'supervisor@gmail.com', details: '[DutyPulse] My Attendance is ON DUTY (11:20 AM IST) — Late 1hr 20 min' },
+        { timestamp: '2026-12-04 04:42:52 PM IST', event: 'SHARE_VIEW_ONLY', recipients: 'alihossainpaik112@gmail.com', details: '2026-12-03 to 2026-12-04' },
+        { timestamp: '2026-12-04 04:42:10 PM IST', event: 'ON_DUTY_LATE', recipients: 'supervisor@gmail.com', details: '[DutyPulse] My Attendance is ON DUTY (11:20 AM IST) — Late 1hr 20 min' },
+        { timestamp: '2026-12-04 04:41:22 PM IST', event: 'OFF_DUTY', recipients: 'supervisor@gmail.com', details: '[DutyPulse] My Attendance is OFF DUTY (04:41 PM) — 5hr 21 min' },
+        { timestamp: '2026-12-04T11:03:43.339Z', event: 'ON_DUTY_LATE', recipients: 'supervisor@gmail.com', details: '[DutyPulse] My Attendance is ON DUTY (11:20 AM IST) — Late 2hr 20 min' },
+        { timestamp: '2026-12-04T11:02:02.153Z', event: 'OFF_DUTY', recipients: 'supervisor@gmail.com', details: '[DutyPulse] My Attendance is OFF DUTY (04:31 PM) — 5hr 12 min' }
+      ]
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.attendance && parsed.settings) return parsed;
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(VERIFIED_SEED_STATE));
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    let state = loadState();
+    let activeView = 'overview';
+    let sortCol = 'date';
+    let sortDir = 'desc';
+    let taskViewMode = 'board';
+    let hoursChartInst = null;
+    let punctChartInst = null;
+    let clockTimer = null;
+
+    // =========================================================================
+    // IST DATE / TIME / DURATION HELPERS
+    // =========================================================================
+    function toDateKey(d) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: INDIA_TZ, year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(d);
+      const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+      return `${map.year}-${map.month}-${map.day}`;
+    }
+
+    function parseDateKey(key) {
+      const [y, m, d] = key.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function getIndiaToday() {
+      return parseDateKey(toDateKey(new Date()));
+    }
+
+    function isoToHHMM(iso) {
+      if (!iso) return null;
+      if (/^\d{2}:\d{2}$/.test(iso)) return iso;
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return null;
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: INDIA_TZ, hour: '2-digit', minute: '2-digit', hour12: false
+      }).formatToParts(d);
+      const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+      return `${map.hour === '24' ? '00' : map.hour}:${map.minute}`;
+    }
+
+    function formatTime12(iso) {
+      const hhmm = isoToHHMM(iso);
+      if (!hhmm) return '--:--';
+      let [h, m] = hhmm.split(':').map(Number);
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    }
+
+    function formatDuration(mins) {
+      if (mins == null || isNaN(mins) || mins < 0) return '--';
+      const total = Math.round(mins);
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      if (h > 0 && m > 0) return `${h}hr ${m} min`;
+      if (h > 0) return `${h}hr`;
+      return `${m} min`;
+    }
+
+    function formatPrettyDate(key) {
+      const d = parseDateKey(key);
+      return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+
+    function timeStrToMins(hhmm) {
+      if (!hhmm || !hhmm.includes(':')) return null;
+      const [h, m] = hhmm.split(':').map(Number);
+      return (isNaN(h) || isNaN(m)) ? null : h * 60 + m;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    const _todayObj = getIndiaToday();
+    let calYear = _todayObj.getFullYear();
+    let calMonth = _todayObj.getMonth();
+    let selectedCalDate = toDateKey(new Date());
+
+    // =========================================================================
+    // METRICS COMPUTATION
+    // =========================================================================
+    function computeMetrics(rec) {
+      if (!rec) return { durationMins: 0, lateMins: 0, overtimeMins: 0, isWeekOff: false, statusLabel: 'No Log' };
+      const d = parseDateKey(rec.date);
+      const isWeekOff = (state.settings.weekOffDays || []).includes(d.getDay());
+      const startMins = timeStrToMins(state.settings.shiftStart) ?? 600;
+      const endMins = timeStrToMins(state.settings.shiftEnd) ?? 1230;
+      const scheduledMins = endMins > startMins ? (endMins - startMins) : (24 * 60 - startMins + endMins);
+
+      let durationMins = 0;
+      if (rec.firstIn) {
+        const inMs = new Date(rec.firstIn).getTime();
+        let outMs = null;
+        if (rec.status === 'ON_DUTY' && rec.date === toDateKey(new Date()) && !rec.lastOut) {
+          outMs = Date.now();
+        } else if (rec.lastOut) {
+          outMs = new Date(rec.lastOut).getTime();
+        }
+        if (outMs && outMs >= inMs) durationMins = Math.round((outMs - inMs) / 60000);
+      }
+
+      let lateMins = 0;
+      if (rec.firstIn && !isWeekOff) {
+        const actualIn = timeStrToMins(isoToHHMM(rec.firstIn));
+        if (actualIn !== null && actualIn > startMins + (Number(state.settings.graceMins) || 0)) {
+          lateMins = actualIn - startMins;
+        }
+      }
+
+      let overtimeMins = 0;
+      const otThresh = Number(state.settings.overtimeThresholdMins) || 0;
+      if (durationMins > 0) {
+        if (isWeekOff) overtimeMins = durationMins;
+        else if (durationMins > scheduledMins + otThresh) overtimeMins = durationMins - scheduledMins;
+      }
+
+      let statusLabel = 'On Time';
+      if (rec.status === 'ON_DUTY' && rec.date === toDateKey(new Date())) {
+        statusLabel = lateMins > 0 ? 'On Duty (Late)' : 'On Duty';
+      } else if (isWeekOff) {
+        statusLabel = 'Week-Off OT';
+      } else if (lateMins > 0 && overtimeMins > 0) {
+        statusLabel = 'Late & OT';
+      } else if (lateMins > 0) {
+        statusLabel = 'Late';
+      } else if (overtimeMins > 0) {
+        statusLabel = 'Overtime';
+      }
+
+      return { durationMins, lateMins, overtimeMins, isWeekOff, statusLabel };
+    }
+
+    function getAllAttendance() {
+      return Object.values(state.attendance)
+        .filter(r => r && r.date && (r.firstIn || r.lastOut))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    function statusBadgeHtml(rm) {
+      if (rm.statusLabel.startsWith('On Duty')) {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">${rm.statusLabel}</span>`;
+      }
+      if (rm.isWeekOff) {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-100 text-violet-800">Week-Off OT</span>`;
+      }
+      if (rm.lateMins > 0) {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">Late ${formatDuration(rm.lateMins)}</span>`;
+      }
+      if (rm.overtimeMins > 0) {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">OT +${formatDuration(rm.overtimeMins)}</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">On Time</span>`;
+    }
+
+    // =========================================================================
+    // TOAST & LIVE GOOGLE APPS SCRIPT SYNC
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const el = document.createElement('div');
+      const cls = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        warning: 'bg-amber-900 text-white border-amber-700',
+        error: 'bg-rose-900 text-white border-rose-700',
+        info: 'bg-slate-900 text-white border-slate-700'
+      }[type] || 'bg-slate-900 text-white border-slate-700';
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-lg text-xs font-medium transition-all ${cls}`;
+      el.textContent = msg;
+      document.getElementById('toastContainer').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3400);
+    }
+
+    async function postToGas(payload) {
+      const url = (state.settings.gasUrl || '').trim();
+      if (!url) return { ok: false, local: true };
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        return await res.json();
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
+
+    async function pullFromGoogleSheet(silent = false) {
+      const url = (state.settings.gasUrl || '').trim();
+      if (!url) {
+        if (!silent) showToast('Add your Apps Script Web App URL in Settings first.', 'warning');
+        return;
+      }
+      const icon = document.getElementById('syncIcon');
+      const btnText = document.getElementById('syncBtnText');
+      icon.classList.add('animate-spin-fast');
+      btnText.textContent = 'Syncing...';
+
+      try {
+        const pullUrl = new URL(url);
+        pullUrl.searchParams.set('_ts', String(Date.now()));
+        const res = await fetch(pullUrl.toString(), { redirect: 'follow' });
+        const remote = await res.json();
+        if (remote && remote.ok) {
+          if (remote.attendance) {
+            Object.keys(remote.attendance).forEach(k => {
+              const rem = remote.attendance[k];
+              if (!state.attendance[k]) {
+                state.attendance[k] = rem;
+              } else {
+                const loc = state.attendance[k];
+                if (rem.firstIn && (!loc.firstIn || rem.firstIn < loc.firstIn)) loc.firstIn = rem.firstIn;
+                if (rem.lastOut && (!loc.lastOut || rem.lastOut > loc.lastOut)) loc.lastOut = rem.lastOut;
+                const locTs = loc.updatedAt ? new Date(loc.updatedAt).getTime() : 0;
+                const remTs = rem.updatedAt ? new Date(rem.updatedAt).getTime() : 0;
+                if (remTs >= locTs) {
+                  loc.status = rem.status || loc.status;
+                  if (rem.note !== undefined) loc.note = rem.note;
+                  loc.updatedAt = rem.updatedAt;
+                }
+              }
+            });
+          }
+          if (Array.isArray(remote.tasks)) {
+            state.tasks = remote.tasks;
+          }
+          if (remote.settings) {
+            state.settings = { ...state.settings, ...remote.settings, gasUrl: url };
+          }
+          saveState();
+          renderAll();
+          document.getElementById('bannerDot').className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+          document.getElementById('bannerLastSync').textContent = `Live synced ${formatTime12(new Date().toISOString())} IST`;
+          if (!silent) showToast('Live data synced from Google Sheet!', 'success');
+        } else {
+          throw new Error('Unexpected response');
+        }
+      } catch (err) {
+        document.getElementById('bannerDot').className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
+        document.getElementById('bannerLastSync').textContent = 'Showing verified sheet snapshot';
+        if (!silent) showToast('Using cached sheet snapshot (live fetch blocked or offline).', 'warning');
+      } finally {
+        icon.classList.remove('animate-spin-fast');
+        btnText.textContent = 'Sync Sheet';
+      }
+    }
+
+    async function pushAllToSheet() {
+      const enriched = {};
+      Object.keys(state.attendance).forEach(k => {
+        const rec = state.attendance[k];
+        enriched[k] = { ...rec, ...computeMetrics(rec) };
+      });
+      const res = await postToGas({
+        action: 'syncAll',
+        attendance: enriched,
+        tasks: state.tasks,
+        settings: state.settings
+      });
+      if (res.ok) showToast('Pushed all data to Google Sheet!', 'success');
+      else showToast('Saved locally; Google Sheet push could not reach server.', 'warning');
+    }
+
+    // =========================================================================
+    // SIDEBAR DUTY TOGGLE
+    // =========================================================================
+    async function toggleTodayDuty() {
+      const todayKey = toDateKey(new Date());
+      const nowIso = new Date().toISOString();
+      if (!state.attendance[todayKey]) {
+        state.attendance[todayKey] = { date: todayKey, firstIn: null, lastOut: null, status: 'OFF_DUTY', note: '', updatedAt: nowIso };
+      }
+      const rec = state.attendance[todayKey];
+      const goingOn = rec.status !== 'ON_DUTY';
+      if (goingOn) {
+        rec.status = 'ON_DUTY';
+        if (!rec.firstIn) rec.firstIn = nowIso;
+        showToast(`Switched ON DUTY (First In: ${formatTime12(rec.firstIn)} IST)`, 'success');
+      } else {
+        rec.status = 'OFF_DUTY';
+        rec.lastOut = nowIso;
+        showToast(`Switched OFF DUTY at ${formatTime12(nowIso)} IST`, 'info');
+      }
+      rec.updatedAt = nowIso;
+      saveState();
+      renderAll();
+      const res = await postToGas({ action: 'recordPunch', record: { ...rec, ...computeMetrics(rec) } });
+      if (res.ok) showToast('Punch synced to Google Sheet!', 'success');
+    }
+
+    // =========================================================================
+    // RENDER: SIDEBAR & OVERVIEW
+    // =========================================================================
+    function renderSidebar() {
+      const todayKey = toDateKey(new Date());
+      const rec = state.attendance[todayKey];
+      const isOn = Boolean(rec && rec.status === 'ON_DUTY');
+      const m = computeMetrics(rec);
+
+      const badge = document.getElementById('sidebarDutyBadge');
+      const btn = document.getElementById('sidebarToggleDutyBtn');
+      if (isOn) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ON DUTY';
+        btn.className = 'w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors bg-rose-600 hover:bg-rose-500 text-white';
+        btn.innerHTML = '<i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>Switch to Off Duty</span>';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> OFF DUTY';
+        btn.className = 'w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors bg-emerald-600 hover:bg-emerald-500 text-white';
+        btn.innerHTML = '<i data-lucide="sun" class="w-3.5 h-3.5"></i><span>Switch to On Duty</span>';
+      }
+
+      document.getElementById('sidebarFirstIn').textContent = rec && rec.firstIn ? formatTime12(rec.firstIn) : '--:--';
+      document.getElementById('sidebarDuration').textContent = rec && rec.firstIn ? formatDuration(m.durationMins) : '0 min';
+
+      document.getElementById('navBadgeAtt').textContent = String(getAllAttendance().length);
+      document.getElementById('navBadgeTasks').textContent = String(state.tasks.filter(t => !t.completed).length);
+      document.getElementById('navBadgeLogs').textContent = String((state.logs || []).length);
+
+      const sheetId = state.sheetId || DEFAULT_SHEET_ID;
+      document.getElementById('openGoogleSheetLink').href = `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+      document.getElementById('sidebarSheetIdShort').textContent = '...' + sheetId.slice(-6);
+    }
+
+    function renderOverview() {
+      const records = getAllAttendance();
+      let totalMins = 0, completedDays = 0, lateDays = 0, totalLate = 0, onTimeDays = 0, otDays = 0;
+
+      records.forEach(r => {
+        const rm = computeMetrics(r);
+        if (rm.durationMins > 0) { totalMins += rm.durationMins; completedDays++; }
+        if (rm.lateMins > 0) { lateDays++; totalLate += rm.lateMins; }
+        else if (rm.isWeekOff || rm.overtimeMins > 0) { otDays++; }
+        else { onTimeDays++; }
+      });
+
+      document.getElementById('kpiDays').textContent = String(records.length);
+      document.getElementById('kpiDateSpan').textContent = records.length ? `${records[records.length - 1].date} → ${records[0].date}` : 'No records';
+      document.getElementById('kpiAvgDur').textContent = completedDays ? formatDuration(totalMins / completedDays) : '0 min';
+      document.getElementById('kpiTotalHours').textContent = `Total: ${formatDuration(totalMins)}`;
+      document.getElementById('kpiLateDays').textContent = String(lateDays);
+      document.getElementById('kpiTotalLate').textContent = `${formatDuration(totalLate)} total late`;
+
+      const openTasks = state.tasks.filter(t => !t.completed);
+      const doneTasks = state.tasks.filter(t => t.completed);
+      document.getElementById('kpiOpenTasks').textContent = String(openTasks.length);
+      document.getElementById('kpiTaskDoneRatio').textContent = `${doneTasks.length} of ${state.tasks.length} completed`;
+
+      document.getElementById('ovShiftText').textContent = `${state.settings.shiftStart} – ${state.settings.shiftEnd}`;
+      document.getElementById('ovGraceText').textContent = formatDuration(state.settings.graceMins);
+
+      // Pending tasks preview
+      const pendEl = document.getElementById('ovPendingTasksList');
+      if (!openTasks.length) {
+        pendEl.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">All tasks completed!</div>`;
+      } else {
+        pendEl.innerHTML = openTasks.slice(0, 6).map(t => `
+          <label class="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 hover:border-indigo-200 cursor-pointer">
+            <input type="checkbox" data-toggle-task="${t.id}" class="mt-0.5 rounded text-indigo-600" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-slate-800 leading-snug break-words">${escapeHtml(t.title)}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${t.date}${t.tag ? ` • ${escapeHtml(t.tag)}` : ''}</div>
+            </div>
+          </label>
+        `).join('');
+      }
+
+      // Recent 5 attendance table
+      document.getElementById('ovRecentTbody').innerHTML = records.slice(0, 5).map(r => {
+        const rm = computeMetrics(r);
+        return `
+          <tr data-edit-row="${r.date}" class="hover:bg-slate-50 cursor-pointer transition-colors">
+            <td class="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">${formatPrettyDate(r.date)}</td>
+            <td class="py-2.5 px-4 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.firstIn)}</td>
+            <td class="py-2.5 px-4 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.lastOut)}</td>
+            <td class="py-2.5 px-4 tabular-nums font-semibold text-slate-900 whitespace-nowrap">${formatDuration(rm.durationMins)}</td>
+            <td class="py-2.5 px-4 whitespace-nowrap">${statusBadgeHtml(rm)}</td>
+            <td class="py-2.5 px-4 text-slate-500 max-w-xs truncate">${escapeHtml(r.note || '—')}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Charts
+      renderCharts(records, onTimeDays, lateDays, otDays);
+    }
+
+    function renderCharts(records, onTimeDays, lateDays, otDays) {
+      if (!window.Chart) return;
+      const chron = [...records].reverse().slice(-14);
+      const labels = chron.map(r => r.date.slice(5));
+      const dataHrs = chron.map(r => Number((computeMetrics(r).durationMins / 60).toFixed(2)));
+      const bgColors = chron.map(r => {
+        const rm = computeMetrics(r);
+        if (rm.isWeekOff || rm.overtimeMins > 0) return '#8b5cf6';
+        if (rm.lateMins > 0) return '#f59e0b';
+        return '#4f46e5';
+      });
+
+      const ctx1 = document.getElementById('hoursChart').getContext('2d');
+      if (hoursChartInst) hoursChartInst.destroy();
+      hoursChartInst = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Hours Worked',
+            data: dataHrs,
+            backgroundColor: bgColors,
+            borderRadius: 6,
+            maxBarThickness: 34
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const mins = Math.round(ctx.raw * 60);
+                  return `Duration: ${formatDuration(mins)}`;
+                }
+              }
+            }
+          },
+          scales: {
+            y: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { callback: v => v + 'h', font: { size: 11 } } },
+            x: { grid: { display: false }, ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+
+      const ctx2 = document.getElementById('punctualityChart').getContext('2d');
+      if (punctChartInst) punctChartInst.destroy();
+      punctChartInst = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+          labels: ['On Time', 'Late', 'Week-Off / OT'],
+          datasets: [{
+            data: [onTimeDays, lateDays, otDays],
+            backgroundColor: ['#10b981', '#f59e0b', '#8b5cf6'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '66%',
+          plugins: {
+            legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // RENDER: ATTENDANCE SHEET DATA GRID
+    // =========================================================================
+    function getFilteredAttendance() {
+      const q = (document.getElementById('attSearch').value || '').toLowerCase().trim();
+      const sf = document.getElementById('attStatusFilter').value;
+      const fromD = document.getElementById('attFromDate').value;
+      const toD = document.getElementById('attToDate').value;
+
+      const list = getAllAttendance().filter(r => {
+        const rm = computeMetrics(r);
+        if (fromD && r.date < fromD) return false;
+        if (toD && r.date > toD) return false;
+        if (q && !r.date.includes(q) && !formatPrettyDate(r.date).toLowerCase().includes(q) && !(r.note || '').toLowerCase().includes(q)) return false;
+        if (sf === 'ontime' && (rm.lateMins > 0 || rm.isWeekOff)) return false;
+        if (sf === 'late' && rm.lateMins <= 0) return false;
+        if (sf === 'overtime' && rm.overtimeMins <= 0 && !rm.isWeekOff) return false;
+        if (sf === 'onduty' && r.status !== 'ON_DUTY') return false;
+        return true;
+      });
+
+      list.sort((a, b) => {
+        const ma = computeMetrics(a), mb = computeMetrics(b);
+        let va, vb;
+        if (sortCol === 'date') { va = a.date; vb = b.date; }
+        else if (sortCol === 'firstIn') { va = a.firstIn || ''; vb = b.firstIn || ''; }
+        else if (sortCol === 'lastOut') { va = a.lastOut || ''; vb = b.lastOut || ''; }
+        else if (sortCol === 'duration') { va = ma.durationMins; vb = mb.durationMins; }
+        else if (sortCol === 'late') { va = ma.lateMins; vb = mb.lateMins; }
+        else if (sortCol === 'overtime') { va = ma.overtimeMins; vb = mb.overtimeMins; }
+        else { va = a.date; vb = b.date; }
+        if (va < vb) return sortDir === 'asc' ? -1 : 1;
+        if (va > vb) return sortDir === 'asc' ? 1 : -1;
+        return 0;
+      });
+      return list;
+    }
+
+    function renderAttendanceGrid() {
+      const rows = getFilteredAttendance();
+      const tbody = document.getElementById('attGridTbody');
+      let sumDur = 0, sumLate = 0, sumOt = 0;
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-slate-400">No attendance rows match your filters.</td></tr>`;
+      } else {
+        tbody.innerHTML = rows.map(r => {
+          const rm = computeMetrics(r);
+          sumDur += rm.durationMins;
+          sumLate += rm.lateMins;
+          sumOt += rm.overtimeMins;
+          return `
+            <tr class="hover:bg-slate-50 transition-colors">
+              <td class="py-2.5 px-3.5 font-semibold text-slate-900 whitespace-nowrap">${formatPrettyDate(r.date)}</td>
+              <td class="py-2.5 px-3.5 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.firstIn)}</td>
+              <td class="py-2.5 px-3.5 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.lastOut)}</td>
+              <td class="py-2.5 px-3.5 tabular-nums font-semibold text-slate-900 whitespace-nowrap">${formatDuration(rm.durationMins)}</td>
+              <td class="py-2.5 px-3.5 tabular-nums whitespace-nowrap ${rm.lateMins > 0 ? 'text-amber-700 font-semibold' : 'text-slate-400'}">${rm.lateMins > 0 ? formatDuration(rm.lateMins) : '—'}</td>
+              <td class="py-2.5 px-3.5 tabular-nums whitespace-nowrap ${rm.overtimeMins > 0 ? 'text-violet-700 font-semibold' : 'text-slate-400'}">${rm.overtimeMins > 0 ? formatDuration(rm.overtimeMins) : '—'}</td>
+              <td class="py-2.5 px-3.5 whitespace-nowrap">${statusBadgeHtml(rm)}</td>
+              <td class="py-2.5 px-3.5 text-slate-600 max-w-[220px] truncate">${escapeHtml(r.note || '—')}</td>
+              <td class="py-2.5 px-3.5 text-right whitespace-nowrap">
+                <button data-edit-row="${r.date}" class="px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px]">Edit</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('attGridSummary').innerHTML = `
+        <span>Showing <strong>${rows.length}</strong> rows</span>
+        <span>Total Hours: <strong>${formatDuration(sumDur)}</strong> • Late: <strong>${formatDuration(sumLate)}</strong> • Overtime: <strong>${formatDuration(sumOt)}</strong></span>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: TASKS BOARD & TABLE
+    // =========================================================================
+    function renderTasks() {
+      const q = (document.getElementById('taskSearch').value || '').toLowerCase().trim();
+      const sf = document.getElementById('taskFilterStatus').value;
+      const pf = document.getElementById('taskFilterPriority').value;
+
+      const filtered = state.tasks.filter(t => {
+        if (sf === 'open' && t.completed) return false;
+        if (sf === 'completed' && !t.completed) return false;
+        if (pf !== 'all' && t.priority !== pf) return false;
+        if (q && !(t.title || '').toLowerCase().includes(q) && !(t.tag || '').toLowerCase().includes(q) && !(t.date || '').includes(q)) return false;
+        return true;
+      }).sort((a, b) => b.date.localeCompare(a.date));
+
+      const isBoard = taskViewMode === 'board';
+      document.getElementById('tasksBoardContainer').classList.toggle('hidden', !isBoard);
+      document.getElementById('tasksTableContainer').classList.toggle('hidden', isBoard);
+      document.getElementById('taskModeBoardBtn').className = isBoard
+        ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-indigo-600 shadow-xs'
+        : 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-500 hover:text-slate-800';
+      document.getElementById('taskModeTableBtn').className = !isBoard
+        ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-indigo-600 shadow-xs'
+        : 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-500 hover:text-slate-800';
+
+      const prioCls = { high: 'bg-rose-100 text-rose-700', medium: 'bg-amber-100 text-amber-700', low: 'bg-slate-100 text-slate-600' };
+
+      const pending = filtered.filter(t => !t.completed);
+      const done = filtered.filter(t => t.completed);
+      document.getElementById('boardPendingCount').textContent = String(pending.length);
+      document.getElementById('boardDoneCount').textContent = String(done.length);
+
+      const renderCard = (t) => `
+        <div class="p-3 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-start justify-between gap-2.5">
+          <label class="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+            <input type="checkbox" data-toggle-task="${t.id}" ${t.completed ? 'checked' : ''} class="mt-0.5 rounded text-indigo-600" />
+            <div class="min-w-0">
+              <div class="text-xs font-medium ${t.completed ? 'line-through text-slate-400' : 'text-slate-800'} break-words">${escapeHtml(t.title)}</div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">${t.date}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase ${prioCls[t.priority] || prioCls.medium}">${t.priority}</span>
+                ${t.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">${escapeHtml(t.tag)}</span>` : ''}
+              </div>
+            </div>
+          </label>
+          <button data-delete-task="${t.id}" class="p-1 text-slate-400 hover:text-rose-600 shrink-0" aria-label="Delete task">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      `;
+
+      document.getElementById('boardPendingList').innerHTML = pending.length ? pending.map(renderCard).join('') : `<div class="text-xs text-slate-400 text-center py-6">No pending tasks.</div>`;
+      document.getElementById('boardDoneList').innerHTML = done.length ? done.map(renderCard).join('') : `<div class="text-xs text-slate-400 text-center py-6">No completed tasks.</div>`;
+
+      document.getElementById('tasksTableTbody').innerHTML = filtered.length ? filtered.map(t => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3.5"><input type="checkbox" data-toggle-task="${t.id}" ${t.completed ? 'checked' : ''} class="rounded text-indigo-600" /></td>
+          <td class="py-2.5 px-3.5 font-mono text-slate-600 whitespace-nowrap">${t.date}</td>
+          <td class="py-2.5 px-3.5 font-medium ${t.completed ? 'line-through text-slate-400' : 'text-slate-800'}">${escapeHtml(t.title)}</td>
+          <td class="py-2.5 px-3.5"><span class="text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase ${prioCls[t.priority] || prioCls.medium}">${t.priority}</span></td>
+          <td class="py-2.5 px-3.5 text-slate-500">${escapeHtml(t.tag || '—')}</td>
+          <td class="py-2.5 px-3.5 text-right"><button data-delete-task="${t.id}" class="text-rose-600 hover:text-rose-800 text-xs font-semibold">Delete</button></td>
+        </tr>
+      `).join('') : `<tr><td colspan="6" class="py-8 text-center text-slate-400">No tasks match your filters.</td></tr>`;
+    }
+
+    // =========================================================================
+    // RENDER: MONTHLY CALENDAR
+    // =========================================================================
+    function renderCalendar() {
+      document.getElementById('calMonthTitle').textContent = `${FULL_MONTHS[calMonth]} ${calYear}`;
+      const firstDay = new Date(calYear, calMonth, 1).getDay();
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const todayKey = toDateKey(new Date());
+
+      let html = '';
+      for (let i = 0; i < firstDay; i++) html += `<div class="h-20 rounded-xl bg-slate-50/50"></div>`;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dt = new Date(calYear, calMonth, d);
+        const key = toDateKey(dt);
+        const rec = state.attendance[key];
+        const isWO = (state.settings.weekOffDays || []).includes(dt.getDay());
+        const isSel = key === selectedCalDate;
+        const isToday = key === todayKey;
+        const dayTasks = state.tasks.filter(t => t.date === key);
+
+        let badge = '';
+        if (rec && (rec.firstIn || rec.lastOut)) {
+          const rm = computeMetrics(rec);
+          const color = rm.lateMins > 0 ? 'bg-amber-100 text-amber-800' : (rm.isWeekOff ? 'bg-violet-100 text-violet-800' : 'bg-emerald-100 text-emerald-800');
+          badge = `<div class="text-[10px] font-semibold px-1.5 py-0.5 rounded truncate ${isSel ? 'bg-white/20 text-white' : color}">${formatDuration(rm.durationMins)}</div>`;
+        } else if (isWO) {
+          badge = `<div class="text-[10px] ${isSel ? 'text-indigo-100' : 'text-slate-400'}">Week Off</div>`;
+        }
+
+        const cls = isSel
+          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+          : isWO
+            ? 'week-off-cell text-slate-600 border-slate-200 hover:border-indigo-300'
+            : 'bg-white text-slate-800 border-slate-200 hover:border-indigo-300';
+
+        html += `
+          <button data-cal-date="${key}" class="h-20 rounded-xl border p-1.5 flex flex-col justify-between text-left transition-all ${cls} ${isToday && !isSel ? 'ring-2 ring-indigo-300' : ''}">
+            <div class="flex items-center justify-between w-full">
+              <span class="text-xs font-bold">${d}</span>
+              ${dayTasks.length ? `<span class="text-[9px] font-bold px-1 rounded ${isSel ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-700'}">${dayTasks.length}t</span>` : ''}
+            </div>
+            <div class="w-full space-y-0.5">${badge}</div>
+          </button>
+        `;
+      }
+      document.getElementById('pcCalendarGrid').innerHTML = html;
+
+      // Day Inspector
+      const rec = state.attendance[selectedCalDate];
+      const rm = computeMetrics(rec);
+      document.getElementById('calInspectorDate').textContent = formatPrettyDate(selectedCalDate);
+      document.getElementById('calInspectorPill').innerHTML = rec ? statusBadgeHtml(rm) : `<span class="text-xs text-slate-400">No record</span>`;
+      document.getElementById('calInsIn').textContent = rec && rec.firstIn ? formatTime12(rec.firstIn) : '--:--';
+      document.getElementById('calInsOut').textContent = rec && rec.lastOut ? formatTime12(rec.lastOut) : '--:--';
+      document.getElementById('calInsDur').textContent = rec && rec.firstIn ? formatDuration(rm.durationMins) : '--';
+      document.getElementById('calInsNote').value = rec && rec.note ? rec.note : '';
+
+      const dayTasks = state.tasks.filter(t => t.date === selectedCalDate);
+      document.getElementById('calInsTasks').innerHTML = dayTasks.length ? dayTasks.map(t => `
+        <label class="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 cursor-pointer text-xs">
+          <input type="checkbox" data-toggle-task="${t.id}" ${t.completed ? 'checked' : ''} class="mt-0.5 rounded text-indigo-600" />
+          <span class="${t.completed ? 'line-through text-slate-400' : 'text-slate-800'}">${escapeHtml(t.title)}</span>
+        </label>
+      `).join('') : `<div class="text-xs text-slate-400 py-3 text-center bg-slate-50 rounded-lg">No tasks assigned on this date.</div>`;
+    }
+
+    // =========================================================================
+    // RENDER: NOTIFICATION LOG & SETTINGS
+    // =========================================================================
+    function renderLogs() {
+      const q = (document.getElementById('logSearchInput').value || '').toLowerCase().trim();
+      const rows = (state.logs || []).filter(l => {
+        if (!q) return true;
+        return (l.event || '').toLowerCase().includes(q) || (l.recipients || '').toLowerCase().includes(q) || (l.details || '').toLowerCase().includes(q);
+      });
+      document.getElementById('logsTbody').innerHTML = rows.length ? rows.map(l => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3.5 font-mono text-slate-600 whitespace-nowrap">${escapeHtml(l.timestamp)}</td>
+          <td class="py-2.5 px-3.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">${escapeHtml(l.event)}</span></td>
+          <td class="py-2.5 px-3.5 text-slate-700 whitespace-nowrap">${escapeHtml(l.recipients)}</td>
+          <td class="py-2.5 px-3.5 text-slate-600">${escapeHtml(l.details)}</td>
+        </tr>
+      `).join('') : `<tr><td colspan="4" class="py-8 text-center text-slate-400">No log entries found.</td></tr>`;
+    }
+
+    function renderSettings() {
+      document.getElementById('cfgSheetId').value = state.sheetId || DEFAULT_SHEET_ID;
+      document.getElementById('cfgGasUrl').value = state.settings.gasUrl || '';
+      document.getElementById('cfgUserName').value = state.settings.userName || '';
+      document.getElementById('cfgShiftStart').value = state.settings.shiftStart || '10:00';
+      document.getElementById('cfgShiftEnd').value = state.settings.shiftEnd || '08:30';
+      document.getElementById('cfgGrace').value = state.settings.graceMins ?? 10;
+      document.getElementById('cfgOtThresh').value = state.settings.overtimeThresholdMins ?? 15;
+
+      document.getElementById('cfgWeekOffPills').innerHTML = DAY_NAMES.map((name, idx) => {
+        const act = (state.settings.weekOffDays || []).includes(idx);
+        return `<button type="button" data-wo-day="${idx}" class="py-1.5 rounded-lg text-xs font-semibold border transition-colors ${act ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200 hover:border-violet-300'}">${name}</button>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // EXPORTS (CSV & PDF)
+    // =========================================================================
+    function exportCsv() {
+      const rows = getFilteredAttendance();
+      if (!rows.length) { showToast('No rows to export.', 'warning'); return; }
+      const header = ['Date', 'FirstIn_IST', 'LastOut_IST', 'Duration', 'Late', 'Overtime', 'Status', 'Note'];
+      const lines = [header.join(',')];
+      rows.forEach(r => {
+        const rm = computeMetrics(r);
+        const cols = [r.date, formatTime12(r.firstIn), formatTime12(r.lastOut), formatDuration(rm.durationMins), rm.lateMins > 0 ? formatDuration(rm.lateMins) : '', rm.overtimeMins > 0 ? formatDuration(rm.overtimeMins) : '', rm.statusLabel, (r.note || '').replace(/"/g, '""')];
+        lines.push(cols.map(c => `"${c}"`).join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `DutyTrack_Attendance_${toDateKey(new Date())}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      showToast('CSV exported!', 'success');
+    }
+
+    function exportPdf() {
+      const rows = getFilteredAttendance();
+      if (!rows.length) { showToast('No rows to export.', 'warning'); return; }
+      if (!window.jspdf || !window.jspdf.jsPDF) { showToast('PDF library still loading...', 'warning'); return; }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, 595, 68, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(16); doc.setFont('helvetica', 'bold');
+      doc.text(`DutyTrack Attendance Report — ${state.settings.userName}`, 36, 32);
+      doc.setFontSize(9.5); doc.setFont('helvetica', 'normal');
+      doc.text(`Sheet ID: ${state.sheetId}   |   Timezone: IST (Asia/Kolkata)   |   Shift: ${state.settings.shiftStart} - ${state.settings.shiftEnd}`, 36, 50);
+
+      doc.autoTable({
+        startY: 84,
+        head: [['Date', 'First In', 'Last Out', 'Duration', 'Late', 'Status', 'Note']],
+        body: rows.map(r => {
+          const rm = computeMetrics(r);
+          return [r.date, formatTime12(r.firstIn), formatTime12(r.lastOut), formatDuration(rm.durationMins), rm.lateMins > 0 ? formatDuration(rm.lateMins) : '—', rm.statusLabel, r.note || '—'];
+        }),
+        theme: 'grid',
+        headStyles: { fillColor: [79, 70, 229], fontSize: 8.5 },
+        styles: { fontSize: 8, cellPadding: 5 },
+        margin: { left: 36, right: 36 }
+      });
+      doc.save(`DutyTrack_Report_${toDateKey(new Date())}.pdf`);
+      showToast('PDF report downloaded!', 'success');
+    }
+
+    // =========================================================================
+    // NAVIGATION & GLOBAL RENDER
+    // =========================================================================
+    const VIEW_TITLES = {
+      overview: 'Overview & Analytics',
+      attendance: 'Attendance Sheet (Interactive Grid)',
+      tasks: 'Tasks Board',
+      calendar: 'Monthly Calendar',
+      logs: 'Transparency Notification Log',
+      settings: 'Sheet & Sync Settings'
+    };
+
+    function switchView(view) {
+      activeView = view;
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.add('hidden'));
+      const panel = document.getElementById(`view-${view}`);
+      if (panel) panel.classList.remove('hidden');
+      document.getElementById('topbarTitle').textContent = VIEW_TITLES[view] || 'DutyTrack PC';
+
+      document.querySelectorAll('.side-nav-btn').forEach(btn => {
+        const active = btn.dataset.view === view;
+        btn.className = active
+          ? 'side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-xs transition-colors'
+          : 'side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors';
+      });
+      closeMobileSidebar();
+      renderAll();
+    }
+
+    function closeMobileSidebar() {
+      document.getElementById('sidebar').classList.add('-translate-x-full');
+      document.getElementById('sidebarBackdrop').classList.add('hidden');
+    }
+
+    function renderAll() {
+      renderSidebar();
+      renderOverview();
+      renderAttendanceGrid();
+      renderTasks();
+      renderCalendar();
+      renderLogs();
+      renderSettings();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function startClock() {
+      if (clockTimer) clearInterval(clockTimer);
+      function tick() {
+        const now = new Date();
+        const tStr = now.toLocaleTimeString('en-IN', { timeZone: INDIA_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).toUpperCase();
+        const dStr = now.toLocaleDateString('en-IN', { timeZone: INDIA_TZ, weekday: 'short', day: 'numeric', month: 'short' });
+        document.getElementById('topLiveClock').textContent = `${tStr} IST • ${dStr}`;
+        const rec = state.attendance[toDateKey(now)];
+        if (rec && rec.status === 'ON_DUTY') {
+          document.getElementById('sidebarDuration').textContent = formatDuration(computeMetrics(rec).durationMins);
+        }
+      }
+      tick();
+      clockTimer = setInterval(tick, 1000);
+    }
+
+    // =========================================================================
+    // EVENT BINDING
+    // =========================================================================
+    function bindEvents() {
+      document.querySelectorAll('.side-nav-btn').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+      document.querySelectorAll('.goto-btn').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.goto)));
+
+      document.getElementById('openSidebarBtn').addEventListener('click', () => {
+        document.getElementById('sidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebarBackdrop').classList.remove('hidden');
+      });
+      document.getElementById('closeSidebarBtn').addEventListener('click', closeMobileSidebar);
+      document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
+
+      document.getElementById('sidebarToggleDutyBtn').addEventListener('click', toggleTodayDuty);
+      document.getElementById('syncNowBtn').addEventListener('click', () => pullFromGoogleSheet(false));
+      document.getElementById('quickExportPdfBtn').addEventListener('click', exportPdf);
+      document.getElementById('exportPdfSheetBtn').addEventListener('click', exportPdf);
+      document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+
+      // Global search syncs with active view's filter
+      document.getElementById('globalSearchInput').addEventListener('input', (e) => {
+        const val = e.target.value;
+        document.getElementById('attSearch').value = val;
+        document.getElementById('taskSearch').value = val;
+        document.getElementById('logSearchInput').value = val;
+        if (activeView === 'overview' && val.trim().length > 1) switchView('attendance');
+        else renderAll();
+      });
+
+      // Attendance filters & column sort
+      ['attSearch', 'attStatusFilter', 'attFromDate', 'attToDate'].forEach(id => {
+        document.getElementById(id).addEventListener('input', renderAttendanceGrid);
+        document.getElementById(id).addEventListener('change', renderAttendanceGrid);
+      });
+      document.getElementById('attClearFiltersBtn').addEventListener('click', () => {
+        document.getElementById('attSearch').value = '';
+        document.getElementById('attStatusFilter').value = 'all';
+        document.getElementById('attFromDate').value = '';
+        document.getElementById('attToDate').value = '';
+        renderAttendanceGrid();
+      });
+      document.querySelectorAll('.sort-th').forEach(th => {
+        th.addEventListener('click', () => {
+          const col = th.dataset.sort;
+          if (sortCol === col) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+          else { sortCol = col; sortDir = 'desc'; }
+          renderAttendanceGrid();
+        });
+      });
+
+      // Tasks filters & mode
+      ['taskSearch', 'taskFilterStatus', 'taskFilterPriority'].forEach(id => {
+        document.getElementById(id).addEventListener('input', renderTasks);
+        document.getElementById(id).addEventListener('change', renderTasks);
+      });
+      document.getElementById('taskModeBoardBtn').addEventListener('click', () => { taskViewMode = 'board'; renderTasks(); });
+      document.getElementById('taskModeTableBtn').addEventListener('click', () => { taskViewMode = 'table'; renderTasks(); });
+      document.getElementById('pcTaskDate').value = toDateKey(new Date());
+
+      document.getElementById('pcAddTaskForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = document.getElementById('pcTaskTitle').value.trim();
+        if (!title) return;
+        state.tasks.unshift({
+          id: 't_' + Date.now(),
+          date: document.getElementById('pcTaskDate').value || toDateKey(new Date()),
+          title,
+          priority: document.getElementById('pcTaskPriority').value,
+          tag: document.getElementById('pcTaskTag').value.trim(),
+          completed: false
+        });
+        document.getElementById('pcTaskTitle').value = '';
+        document.getElementById('pcTaskTag').value = '';
+        saveState();
+        renderAll();
+        showToast('Task added!', 'success');
+        await postToGas({ action: 'saveTasks', tasks: state.tasks });
+      });
+
+      // Calendar controls
+      document.getElementById('calPrevBtn').addEventListener('click', () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); });
+      document.getElementById('calNextBtn').addEventListener('click', () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); });
+      document.getElementById('calTodayBtn').addEventListener('click', () => { const t = getIndiaToday(); calYear = t.getFullYear(); calMonth = t.getMonth(); selectedCalDate = toDateKey(new Date()); renderCalendar(); });
+      document.getElementById('calSaveNoteBtn').addEventListener('click', async () => {
+        const note = document.getElementById('calInsNote').value.trim();
+        if (!state.attendance[selectedCalDate]) {
+          state.attendance[selectedCalDate] = { date: selectedCalDate, firstIn: null, lastOut: null, status: 'OFF_DUTY', note, updatedAt: new Date().toISOString() };
+        } else {
+          state.attendance[selectedCalDate].note = note;
+          state.attendance[selectedCalDate].updatedAt = new Date().toISOString();
+        }
+        saveState(); renderAll(); showToast('Note saved!', 'success');
+        const rec = state.attendance[selectedCalDate];
+        await postToGas({ action: 'recordPunch', record: { ...rec, ...computeMetrics(rec) } });
+      });
+
+      document.getElementById('logSearchInput').addEventListener('input', renderLogs);
+
+      // Settings forms
+      document.getElementById('connectionForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        state.sheetId = document.getElementById('cfgSheetId').value.trim() || DEFAULT_SHEET_ID;
+        state.settings.gasUrl = document.getElementById('cfgGasUrl').value.trim();
+        saveState(); renderAll();
+        await pullFromGoogleSheet(false);
+      });
+      document.getElementById('pushAllToSheetBtn').addEventListener('click', pushAllToSheet);
+
+      document.getElementById('pcTimetableForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        state.settings.userName = document.getElementById('cfgUserName').value.trim() || 'My Attendance';
+        state.settings.shiftStart = document.getElementById('cfgShiftStart').value;
+        state.settings.shiftEnd = document.getElementById('cfgShiftEnd').value;
+        state.settings.graceMins = Number(document.getElementById('cfgGrace').value) || 0;
+        state.settings.overtimeThresholdMins = Number(document.getElementById('cfgOtThresh').value) || 0;
+        saveState(); renderAll();
+        showToast('Timetable saved & recalculated!', 'success');
+        await postToGas({ action: 'saveSettings', settings: state.settings });
+      });
+
+      // Row Edit Modal
+      function closeEditModal() { document.getElementById('editRowModal').classList.add('hidden'); }
+      document.getElementById('closeEditModalBtn').addEventListener('click', closeEditModal);
+      document.getElementById('cancelEditModalBtn').addEventListener('click', closeEditModal);
+      document.getElementById('editRowForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const key = document.getElementById('editRowDateKey').value;
+        const rec = state.attendance[key];
+        if (!rec) return;
+        rec.status = document.getElementById('editRowStatus').value;
+        rec.note = document.getElementById('editRowNote').value.trim();
+        rec.updatedAt = new Date().toISOString();
+        saveState(); renderAll(); closeEditModal();
+        showToast(`Updated ${key}`, 'success');
+        const res = await postToGas({ action: 'recordPunch', record: { ...rec, ...computeMetrics(rec) } });
+        if (res.ok) showToast('Synced row update to Google Sheet!', 'success');
+      });
+
+      // Delegated clicks & task checkboxes
+      document.body.addEventListener('click', async (e) => {
+        const editTrigger = e.target.closest('[data-edit-row]');
+        if (editTrigger) {
+          const key = editTrigger.dataset.editRow;
+          const rec = state.attendance[key];
+          if (!rec) return;
+          document.getElementById('editRowDateKey').value = key;
+          document.getElementById('editModalDateTitle').textContent = formatPrettyDate(key);
+          document.getElementById('editModalFirstIn').textContent = formatTime12(rec.firstIn);
+          document.getElementById('editModalLastOut').textContent = formatTime12(rec.lastOut);
+          document.getElementById('editRowStatus').value = rec.status || 'OFF_DUTY';
+          document.getElementById('editRowNote').value = rec.note || '';
+          document.getElementById('editRowModal').classList.remove('hidden');
+          return;
+        }
+        const calBtn = e.target.closest('[data-cal-date]');
+        if (calBtn) { selectedCalDate = calBtn.dataset.calDate; renderCalendar(); return; }
+
+        const delTask = e.target.closest('[data-delete-task]');
+        if (delTask) {
+          const id = delTask.dataset.deleteTask;
+          state.tasks = state.tasks.filter(t => t.id !== id);
+          saveState(); renderAll(); showToast('Task deleted', 'info');
+          await postToGas({ action: 'saveTasks', tasks: state.tasks });
+          return;
+        }
+        const woBtn = e.target.closest('[data-wo-day]');
+        if (woBtn) {
+          const idx = Number(woBtn.dataset.woDay);
+          const list = state.settings.weekOffDays || [];
+          state.settings.weekOffDays = list.includes(idx) ? list.filter(x => x !== idx) : [...list, idx].sort();
+          renderSettings();
+        }
+      });
+
+      document.body.addEventListener('change', async (e) => {
+        if (e.target.matches('[data-toggle-task]')) {
+          const t = state.tasks.find(x => x.id === e.target.dataset.toggleTask);
+          if (t) {
+            t.completed = e.target.checked;
+            saveState(); renderAll();
+            await postToGas({ action: 'saveTasks', tasks: state.tasks });
+          }
+        }
+      });
+
+      // PC Keyboard Shortcuts
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (e.key === '/') { e.preventDefault(); document.getElementById('globalSearchInput').focus(); }
+        else if (e.key === '1') switchView('overview');
+        else if (e.key === '2') switchView('attendance');
+        else if (e.key === '3') switchView('tasks');
+        else if (e.key === '4') switchView('calendar');
+        else if (e.key === '5') switchView('logs');
+        else if (e.key === '6') switchView('settings');
+        else if (e.key.toLowerCase() === 'r') pullFromGoogleSheet(false);
+      });
+    }
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      switchView('overview');
+      startClock();
+      pullFromGoogleSheet(true);
+    });
+  </script>
+</body>
+</html>
