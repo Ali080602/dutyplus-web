@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DutyTrack PC — Interactive Google Sheet Workspace</title>
+  <link rel="icon" type="image/png" href="clock.png">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    body {
+      font-family: var(--font-sans);
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .week-off-cell {
+      background-image: repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 6px, #f1f5f9 6px, #f1f5f9 12px);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .animate-spin-fast { animation: spin 0.8s linear infinite; }
+    .kbd-hint {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex bg-slate-100 text-slate-900">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="hidden fixed inset-0 bg-slate-900/40 z-30 lg:hidden"></div>
+
+  <!-- ==================== LEFT PC SIDEBAR ==================== -->
+  <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 border-r border-slate-800">
+    <!-- Brand -->
+    <div class="h-14 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-indigo-500 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        </div>
+        <div class="truncate">
+          <div class="text-sm font-bold text-white leading-tight">DutyTrack PC</div>
+          <div class="text-[11px] text-slate-400 leading-tight truncate">Live Sheet Workspace</div>
+        </div>
+      </div>
+      <button id="closeSidebarBtn" class="lg:hidden p-1 text-slate-400 hover:text-white" aria-label="Close sidebar">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <!-- Live Duty Switch Card (Sidebar) -->
+    <div class="p-3.5 border-b border-slate-800">
+      <div class="rounded-xl bg-slate-800/80 border border-slate-700/80 p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Today's Duty</span>
+          <span id="sidebarDutyBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ON DUTY
+          </span>
+        </div>
+        <div class="flex items-baseline justify-between text-xs">
+          <span class="text-slate-400">First In:</span>
+          <span id="sidebarFirstIn" class="font-semibold text-white tabular-nums">--:--</span>
+        </div>
+        <div class="flex items-baseline justify-between text-xs">
+          <span class="text-slate-400">Duration:</span>
+          <span id="sidebarDuration" class="font-semibold text-indigo-300 tabular-nums">0 min</span>
+        </div>
+        <button id="sidebarToggleDutyBtn" class="w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors bg-rose-600 hover:bg-rose-500 text-white">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          <span>Switch to Off Duty</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="flex-1 overflow-y-auto p-3 space-y-1" id="sidebarNav">
+      <div class="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Workspace</div>
+      <button data-view="overview" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="bar-chart-3" class="w-4 h-4"></i> Overview &amp; Analytics</span>
+        <span class="text-[10px] text-slate-500">1</span>
+      </button>
+      <button data-view="attendance" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="table-2" class="w-4 h-4"></i> Attendance Sheet</span>
+        <span id="navBadgeAtt" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 tabular-nums">0</span>
+      </button>
+      <button data-view="tasks" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="check-square" class="w-4 h-4"></i> Tasks Board</span>
+        <span id="navBadgeTasks" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 tabular-nums">0</span>
+      </button>
+      <button data-view="calendar" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="calendar-days" class="w-4 h-4"></i> Monthly Calendar</span>
+        <span class="text-[10px] text-slate-500">4</span>
+      </button>
+
+      <div class="px-2.5 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Transparency &amp; Sync</div>
+      <button data-view="logs" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="bell" class="w-4 h-4"></i> Notification Log</span>
+        <span id="navBadgeLogs" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 tabular-nums">0</span>
+      </button>
+      <button data-view="settings" class="side-nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors">
+        <span class="flex items-center gap-2.5"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Sheet &amp; Sync Settings</span>
+        <span class="text-[10px] text-slate-500">6</span>
+      </button>
+    </nav>
+
+    <!-- Bottom Sheet Link -->
+    <div class="p-3 border-t border-slate-800 space-y-2 text-xs">
+      <a id="openGoogleSheetLink" href="https://docs.google.com/spreadsheets/d/1yGH90JI9YBEhCXVf39lR6uU4s1VAsIZOwrlDS_P8rjE/edit" target="_blank" rel="noopener noreferrer" class="w-full py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 flex items-center justify-between font-medium transition-colors">
+        <span class="flex items-center gap-2"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Open Google Sheet</span>
+        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+      </a>
+      <div class="text-[10px] text-slate-500 px-1 flex items-center justify-between">
+        <span>IST (Asia/Kolkata)</span>
+        <span id="sidebarSheetIdShort" class="font-mono">..._P8rjE</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN WORKSPACE COLUMN ==================== -->
+  <div class="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+
+    <!-- Top PC Command Bar -->
+    <header class="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0 z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="openSidebarBtn" class="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50" aria-label="Open menu">
+          <i data-lucide="menu" class="w-4 h-4"></i>
+        </button>
+        <div class="truncate">
+          <h1 id="topbarTitle" class="text-sm sm:text-base font-bold text-slate-900 truncate">Overview &amp; Analytics</h1>
+        </div>
+      </div>
+
+      <!-- Global Quick Search (PC Style) -->
+      <div class="hidden md:flex items-center relative flex-1 max-w-md mx-2">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3"></i>
+        <input id="globalSearchInput" type="text" placeholder="Search dates, notes, tasks, tags..." class="w-full pl-9 pr-10 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors" />
+        <span class="kbd-hint absolute right-2.5">/</span>
+      </div>
+
+      <!-- Right Toolbar Controls -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-medium text-slate-700 tabular-nums">
+          <i data-lucide="clock" class="w-3.5 h-3.5 text-indigo-600"></i>
+          <span id="topLiveClock">--:--:-- -- IST</span>
+        </div>
+
+        <button id="syncNowBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100" title="Refresh from Google Sheet (Shortcut: R)">
+          <i id="syncIcon" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span id="syncBtnText">Sync Sheet</span>
+        </button>
+
+        <button id="quickExportPdfBtn" class="hidden sm:inline-flex px-3 py-1.5 rounded-lg text-xs font-semibold items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white transition-colors">
+          <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+          <span>Export PDF</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Workspace Content -->
+    <main class="flex-1 overflow-y-auto p-4 lg:p-6">
+      <div class="max-w-7xl mx-auto space-y-5">
+
+        <!-- Sync Info Strip -->
+        <div id="syncStatusBanner" class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-600">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="bannerDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+            <span id="bannerText" class="truncate">Connected to <strong>DutyTrack — Attendance &amp; Transparency Log</strong></span>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] text-slate-400 shrink-0">
+            <span id="bannerLastSync">Loaded verified snapshot</span>
+            <span class="hidden sm:inline">•</span>
+            <span class="hidden sm:inline">Shortcuts: <span class="kbd-hint">/</span> Search <span class="kbd-hint">R</span> Sync <span class="kbd-hint">1-6</span> Views</span>
+          </div>
+        </div>
+
+        <!-- ==================== VIEW 1: OVERVIEW & ANALYTICS ==================== -->
+        <section id="view-overview" class="view-panel space-y-5">
+          <!-- KPI Row -->
+          <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+              <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span>Days Recorded</span>
+                <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center"><i data-lucide="calendar-check" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpiDays" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0</div>
+              <div id="kpiDateSpan" class="text-[11px] text-slate-400 mt-0.5">--</div>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+              <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span>Avg Daily Duration</span>
+                <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="timer" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpiAvgDur" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0 min</div>
+              <div id="kpiTotalHours" class="text-[11px] text-slate-400 mt-0.5">Total: 0 min</div>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+              <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span>Late Arrivals</span>
+                <span class="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="alert-triangle" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpiLateDays" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0</div>
+              <div id="kpiTotalLate" class="text-[11px] text-amber-600 font-medium mt-0.5">0 min total late</div>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+              <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span>Open Tasks</span>
+                <span class="w-7 h-7 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center"><i data-lucide="list-todo" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpiOpenTasks" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0</div>
+              <div id="kpiTaskDoneRatio" class="text-[11px] text-slate-400 mt-0.5">0 completed</div>
+            </div>
+          </div>
+
+          <!-- Charts & Live Summary Grid -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <!-- Daily Working Hours Chart -->
+            <div class="xl:col-span-8 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">Daily Working Hours (IST)</h2>
+                  <p class="text-xs text-slate-500">Color-coded by punctuality and overtime across recorded days</p>
+                </div>
+                <div class="flex items-center gap-3 text-[11px] text-slate-500">
+                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-indigo-500"></span> On Time</span>
+                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-amber-500"></span> Late</span>
+                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-violet-500"></span> Week-Off / OT</span>
+                </div>
+              </div>
+              <div class="relative h-72">
+                <canvas id="hoursChart"></canvas>
+              </div>
+            </div>
+
+            <!-- Right Column: Punctuality Doughnut + Open Tasks Preview -->
+            <div class="xl:col-span-4 space-y-5">
+              <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+                <h2 class="text-sm font-bold text-slate-900 mb-1">Punctuality Breakdown</h2>
+                <p class="text-xs text-slate-500 mb-3">Shift start: <span id="ovShiftText" class="font-semibold text-slate-700">10:00</span> (Grace <span id="ovGraceText">10 min</span>)</p>
+                <div class="relative h-44">
+                  <canvas id="punctualityChart"></canvas>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+                <div class="flex items-center justify-between mb-2.5">
+                  <h2 class="text-sm font-bold text-slate-900">Pending Tasks</h2>
+                  <button data-goto="tasks" class="goto-btn text-xs font-semibold text-indigo-600 hover:text-indigo-800">View all →</button>
+                </div>
+                <div id="ovPendingTasksList" class="space-y-2 max-h-44 overflow-y-auto"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent 5 Attendance Rows -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Recent Attendance Activity</h2>
+                <p class="text-xs text-slate-500">Latest 5 rows from your Attendance sheet — click any row to inspect or edit</p>
+              </div>
+              <button data-goto="attendance" class="goto-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition-colors">
+                Open Full Sheet →
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th class="py-2.5 px-4">Date</th>
+                    <th class="py-2.5 px-4">First In (IST)</th>
+                    <th class="py-2.5 px-4">Last Out (IST)</th>
+                    <th class="py-2.5 px-4">Duration</th>
+                    <th class="py-2.5 px-4">Status / Late</th>
+                    <th class="py-2.5 px-4">Note</th>
+                  </tr>
+                </thead>
+                <tbody id="ovRecentTbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: ATTENDANCE SHEET (PC DATA GRID) ==================== -->
+        <section id="view-attendance" class="view-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2 flex-1">
+                <div class="relative min-w-[200px] flex-1 max-w-xs">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="attSearch" type="text" placeholder="Filter date or note..." class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <select id="attStatusFilter" class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">
+                  <option value="all">All Statuses</option>
+                  <option value="ontime">On Time</option>
+                  <option value="late">Late Only</option>
+                  <option value="overtime">Overtime / Week-Off</option>
+                  <option value="onduty">Active ON_DUTY</option>
+                </select>
+                <input id="attFromDate" type="date" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200" aria-label="From Date" />
+                <span class="text-xs text-slate-400">to</span>
+                <input id="attToDate" type="date" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200" aria-label="To Date" />
+                <button id="attClearFiltersBtn" class="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-800">Reset</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="exportCsvBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i> Export CSV
+                </button>
+                <button id="exportPdfSheetBtn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Export PDF
+                </button>
+              </div>
+            </div>
+
+            <!-- Interactive Sortable Sheet Table -->
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs min-w-[820px]">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 select-none">
+                    <th data-sort="date" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">Date ↕</th>
+                    <th data-sort="firstIn" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">First In (IST) ↕</th>
+                    <th data-sort="lastOut" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">Last Out (IST) ↕</th>
+                    <th data-sort="duration" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">Duration ↕</th>
+                    <th data-sort="late" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">Late ↕</th>
+                    <th data-sort="overtime" class="sort-th py-2.5 px-3.5 cursor-pointer hover:text-slate-900">Overtime ↕</th>
+                    <th class="py-2.5 px-3.5">Status</th>
+                    <th class="py-2.5 px-3.5">Note</th>
+                    <th class="py-2.5 px-3.5 text-right">Edit</th>
+                  </tr>
+                </thead>
+                <tbody id="attGridTbody" class="divide-y divide-slate-100 bg-white"></tbody>
+              </table>
+            </div>
+            <div id="attGridSummary" class="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-1"></div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 3: TASKS BOARD (PC LIST / KANBAN) ==================== -->
+        <section id="view-tasks" class="view-panel hidden space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-4">
+            <!-- Top Toolbar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="taskSearch" type="text" placeholder="Search tasks or tags..." class="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <select id="taskFilterStatus" class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">
+                  <option value="all">All Tasks</option>
+                  <option value="open">Pending Only</option>
+                  <option value="completed">Completed Only</option>
+                </select>
+                <select id="taskFilterPriority" class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">
+                  <option value="all">All Priorities</option>
+                  <option value="high">High Priority</option>
+                  <option value="medium">Medium Priority</option>
+                  <option value="low">Low Priority</option>
+                </select>
+              </div>
+              <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                <button id="taskModeBoardBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold transition-colors">Board View</button>
+                <button id="taskModeTableBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold transition-colors">Table View</button>
+              </div>
+            </div>
+
+            <!-- Inline Quick Add Task Bar -->
+            <form id="pcAddTaskForm" class="grid grid-cols-1 md:grid-cols-12 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <input id="pcTaskTitle" type="text" required placeholder="Add a new task to sync with Google Sheets..." class="md:col-span-5 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <input id="pcTaskDate" type="date" required class="md:col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white" />
+              <select id="pcTaskPriority" class="md:col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+              <input id="pcTaskTag" type="text" placeholder="Tag (optional)" class="md:col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white" />
+              <button type="submit" class="md:col-span-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">Add</button>
+            </form>
+
+            <!-- Board View -->
+            <div id="tasksBoardContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-amber-500"></span> Pending Tasks
+                  </h3>
+                  <span id="boardPendingCount" class="text-[11px] font-semibold text-slate-500">0</span>
+                </div>
+                <div id="boardPendingList" class="space-y-2"></div>
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Completed Tasks
+                  </h3>
+                  <span id="boardDoneCount" class="text-[11px] font-semibold text-slate-500">0</span>
+                </div>
+                <div id="boardDoneList" class="space-y-2"></div>
+              </div>
+            </div>
+
+            <!-- Table View -->
+            <div id="tasksTableContainer" class="hidden overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs min-w-[680px]">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th class="py-2.5 px-3.5 w-10">Done</th>
+                    <th class="py-2.5 px-3.5">Date</th>
+                    <th class="py-2.5 px-3.5">Task Title</th>
+                    <th class="py-2.5 px-3.5">Priority</th>
+                    <th class="py-2.5 px-3.5">Tag</th>
+                    <th class="py-2.5 px-3.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tasksTableTbody" class="divide-y divide-slate-100 bg-white"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 4: MONTHLY CALENDAR ==================== -->
+        <section id="view-calendar" class="view-panel hidden">
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div class="xl:col-span-8 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h2 id="calMonthTitle" class="text-base font-bold text-slate-900">December 2026</h2>
+                  <p class="text-xs text-slate-500">Click any date to inspect shift log, notes, and assigned tasks</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="calPrevBtn" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+                  <button id="calTodayBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">Today</button>
+                  <button id="calNextBtn" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+              <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+              </div>
+              <div id="pcCalendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+            </div>
+
+            <!-- Selected Day Inspector -->
+            <div class="xl:col-span-4 bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <div class="text-[10px] font-semibold uppercase tracking-wider text-indigo-600">Day Inspector</div>
+                  <h3 id="calInspectorDate" class="text-sm font-bold text-slate-900">--</h3>
+                </div>
+                <span id="calInspectorPill"></span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-xl p-3 border border-slate-100">
+                <div>
+                  <div class="text-[10px] text-slate-400 uppercase">First In</div>
+                  <div id="calInsIn" class="text-xs font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-slate-400 uppercase">Last Out</div>
+                  <div id="calInsOut" class="text-xs font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-slate-400 uppercase">Duration</div>
+                  <div id="calInsDur" class="text-xs font-bold text-slate-900 tabular-nums mt-0.5">--</div>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <label for="calInsNote" class="text-xs font-semibold text-slate-600">Daily Note</label>
+                <textarea id="calInsNote" rows="2" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none" placeholder="Add or edit remark..."></textarea>
+                <button id="calSaveNoteBtn" class="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Save Note to Sheet</button>
+              </div>
+              <div class="space-y-2 pt-2 border-t border-slate-100">
+                <div class="text-xs font-semibold text-slate-600">Tasks on this date</div>
+                <div id="calInsTasks" class="space-y-1.5 max-h-52 overflow-y-auto"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 5: NOTIFICATION LOG ==================== -->
+        <section id="view-logs" class="view-panel hidden">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Transparency Notification Log</h2>
+                <p class="text-xs text-slate-500">Audit trail from the `NotificationLog` tab in your Google Sheet</p>
+              </div>
+              <input id="logSearchInput" type="text" placeholder="Filter event, recipient, details..." class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-64" />
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left border-collapse text-xs min-w-[680px]">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th class="py-2.5 px-3.5">Timestamp (IST)</th>
+                    <th class="py-2.5 px-3.5">Event</th>
+                    <th class="py-2.5 px-3.5">Recipients</th>
+                    <th class="py-2.5 px-3.5">Details</th>
+                  </tr>
+                </thead>
+                <tbody id="logsTbody" class="divide-y divide-slate-100 bg-white"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 6: SHEET & SYNC SETTINGS ==================== -->
+        <section id="view-settings" class="view-panel hidden">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- Connection Card -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="link" class="w-4 h-4 text-emerald-600"></i> Google Sheet &amp; Apps Script Connection
+              </h2>
+              <form id="connectionForm" class="space-y-3">
+                <div>
+                  <label for="cfgSheetId" class="block text-xs font-semibold text-slate-600 mb-1">Google Sheet ID</label>
+                  <input id="cfgSheetId" type="text" class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label for="cfgGasUrl" class="block text-xs font-semibold text-slate-600 mb-1">Apps Script Web App URL</label>
+                  <input id="cfgGasUrl" type="url" class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Save &amp; Sync Live</button>
+                  <button type="button" id="pushAllToSheetBtn" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Push Local to Sheet</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Duty Timetable Card -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-indigo-600"></i> Duty Timetable &amp; Week-Off
+              </h2>
+              <form id="pcTimetableForm" class="space-y-3">
+                <div>
+                  <label for="cfgUserName" class="block text-xs font-semibold text-slate-600 mb-1">Display Name</label>
+                  <input id="cfgUserName" type="text" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" />
+                </div>
+                <div>
+                  <span class="block text-xs font-semibold text-slate-600 mb-1.5">Week-Off Days</span>
+                  <div id="cfgWeekOffPills" class="grid grid-cols-7 gap-1.5"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="cfgShiftStart" class="block text-xs font-semibold text-slate-600 mb-1">Shift Start</label>
+                    <input id="cfgShiftStart" type="time" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" />
+                  </div>
+                  <div>
+                    <label for="cfgShiftEnd" class="block text-xs font-semibold text-slate-600 mb-1">Shift End</label>
+                    <input id="cfgShiftEnd" type="time" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="cfgGrace" class="block text-xs font-semibold text-slate-600 mb-1">Late Grace (min)</label>
+                    <input id="cfgGrace" type="number" min="0" max="120" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" />
+                  </div>
+                  <div>
+                    <label for="cfgOtThresh" class="block text-xs font-semibold text-slate-600 mb-1">Overtime Threshold (min)</label>
+                    <input id="cfgOtThresh" type="number" min="0" max="180" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200" />
+                  </div>
+                </div>
+                <button type="submit" class="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Save Timetable to Sheet</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- Row Edit Modal (PC Sheet Drawer) -->
+  <div id="editRowModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-indigo-600">Edit Attendance Row</div>
+          <h3 id="editModalDateTitle" class="text-sm font-bold text-slate-900">--</h3>
+        </div>
+        <button id="closeEditModalBtn" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="editRowForm" class="space-y-3">
+        <input id="editRowDateKey" type="hidden" />
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div class="text-[10px] text-slate-400 uppercase">First In</div>
+            <div id="editModalFirstIn" class="font-bold text-slate-900 mt-0.5 tabular-nums">--</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div class="text-[10px] text-slate-400 uppercase">Last Out</div>
+            <div id="editModalLastOut" class="font-bold text-slate-900 mt-0.5 tabular-nums">--</div>
+          </div>
+        </div>
+        <div>
+          <label for="editRowStatus" class="block text-xs font-semibold text-slate-600 mb-1">Status</label>
+          <select id="editRowStatus" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white">
+            <option value="OFF_DUTY">OFF_DUTY</option>
+            <option value="ON_DUTY">ON_DUTY</option>
+          </select>
+        </div>
+        <div>
+          <label for="editRowNote" class="block text-xs font-semibold text-slate-600 mb-1">Note / Remark</label>
+          <textarea id="editRowNote" rows="3" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none" placeholder="Add remark..."></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" id="cancelEditModalBtn" class="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Save &amp; Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // CONFIG & VERIFIED INITIAL SNAPSHOT FROM GOOGLE SHEET 1yGH90JI9YBEhCXVf39lR6uU4s1VAsIZOwrlDS_P8rjE
+    // =========================================================================
+    const INDIA_TZ = 'Asia/Kolkata';
+    const DEFAULT_SHEET_ID = '1yGH90JI9YBEhCXVf39lR6uU4s1VAsIZOwrlDS_P8rjE';
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbzrOzhIfC4eaRzuGx9LbmIsLgxDEsoJS_pY1Vx6RRYb2IKP08SmD-3WXzmile3ZOyVM/exec';
+    const STORAGE_KEY = 'dutytrack_pc_v1';
+    const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    const VERIFIED_SEED_STATE = {
+      sheetId: DEFAULT_SHEET_ID,
+      settings: {
+        userName: 'My Attendance',
+        weekOffDays: [3],
+        shiftStart: '10:00',
+        shiftEnd: '08:30',
+        graceMins: 10,
+        overtimeThresholdMins: 15,
+        gasUrl: DEFAULT_GAS_URL,
+        notifyEmails: [],
+        triggers: { onDuty: true, offDuty: true, late: true, task: false }
+      },
+      attendance: {
+        '2026-11-28': { date: '2026-11-28', firstIn: '2026-11-28T08:58:00+05:30', lastOut: '2026-11-28T17:02:00+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-04T11:53:19+05:30' },
+        '2026-11-30': { date: '2026-11-30', firstIn: '2026-11-30T09:05:00+05:30', lastOut: '2026-11-30T17:04:00+05:30', status: 'OFF_DUTY', note: 'Regular shift', updatedAt: '2026-12-04T11:53:19+05:30' },
+        '2026-12-01': { date: '2026-12-01', firstIn: '2026-12-01T08:52:00+05:30', lastOut: '2026-12-01T18:15:00+05:30', status: 'OFF_DUTY', note: 'Client onboarding & extra hour support', updatedAt: '2026-12-04T11:53:19+05:30' },
+        '2026-12-02': { date: '2026-12-02', firstIn: '2026-12-02T09:24:00+05:30', lastOut: '2026-12-02T17:10:00+05:30', status: 'OFF_DUTY', note: 'Traffic delay in morning commute', updatedAt: '2026-12-04T11:53:19+05:30' },
+        '2026-12-03': { date: '2026-12-03', firstIn: '2026-12-03T08:56:00+05:30', lastOut: '2026-12-03T17:28:00+05:30', status: 'OFF_DUTY', note: 'Completed sprint review & sheet audit', updatedAt: '2026-12-04T11:21:05+05:30' },
+        '2026-12-04': { date: '2026-12-04', firstIn: '2026-12-04T11:20:14+05:30', lastOut: '2026-12-04T21:15:18+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-04T20:57:20+05:30' },
+        '2026-12-05': { date: '2026-12-05', firstIn: '2026-12-05T10:00:04+05:30', lastOut: '2026-12-05T21:00:04+05:30', status: 'ON_DUTY', note: '', updatedAt: '2026-12-05T10:00:04+05:30' },
+        '2026-12-06': { date: '2026-12-06', firstIn: '2026-12-06T10:03:41+05:30', lastOut: '2026-12-06T21:04:53+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-06T21:04:53+05:30' },
+        '2026-12-07': { date: '2026-12-07', firstIn: '2026-12-07T10:41:21+05:30', lastOut: '2026-12-07T20:30:49+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-07T20:30:49+05:30' },
+        '2026-12-08': { date: '2026-12-08', firstIn: '2026-12-08T10:09:59+05:30', lastOut: '2026-12-08T20:57:24+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-08T20:57:24+05:30' },
+        '2026-12-10': { date: '2026-12-10', firstIn: '2026-12-10T10:17:45+05:30', lastOut: '2026-12-10T21:33:02+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-10T21:33:02+05:30' },
+        '2026-12-11': { date: '2026-12-11', firstIn: '2026-12-11T10:18:48+05:30', lastOut: '2026-12-11T21:13:49+05:30', status: 'OFF_DUTY', note: '', updatedAt: '2026-12-11T21:13:49+05:30' },
+        '2026-12-12': { date: '2026-12-12', firstIn: '2026-12-12T10:13:47+05:30', lastOut: null, status: 'ON_DUTY', note: '', updatedAt: '2026-12-12T10:13:47+05:30' }
+      },
+      tasks: [
+        { id: 't3', date: '2026-12-03', title: 'Verify Google Sheet sync backup', priority: 'low', tag: 'Tech', completed: true },
+        { id: 't4', date: '2026-12-05', title: 'Prepare monthly overtime summary', priority: 'medium', tag: 'Report', completed: false },
+        { id: 't_1796392938090', date:
